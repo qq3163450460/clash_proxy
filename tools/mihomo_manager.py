@@ -4,7 +4,7 @@ import threading
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import quote
-
+from config import MIHOMO_API,MIHOMO_BIN_PATH
 import requests
 import yaml
 
@@ -355,7 +355,7 @@ class MihomoManager:
                 self.api_url = f"http://127.0.0.1:{_api_port}"
                 
                 _sp.Popen(
-                    [r"{{MIHOMO_BIN_PATH}}".format(), 
+                    [MIHOMO_BIN_PATH, 
                      "-d", str(work_dir),
                      "-f", str(Path(self.config_path).resolve())],
                     stdout=_sp.DEVNULL, stderr=_sp.DEVNULL

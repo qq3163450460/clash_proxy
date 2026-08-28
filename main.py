@@ -155,7 +155,11 @@ def _start_mihomo():
         return
 
     try:
-        requests.get(f"http://127.0.0.1:{_mihomo_process.api_port}/version", timeout=2)
+        requests.get(
+            f"http://127.0.0.1:{_mihomo_process.api_port}/version",
+            headers={"Authorization": f"Bearer {MIHOMO_SECRET}"},
+            timeout=2
+        )
         print("[INFO] Mihomo 已在运行，跳过启动")
     except Exception:
         print("[INFO] Mihomo 未运行，正在启动...")
@@ -178,7 +182,11 @@ def _check_mihomo_ready() -> None:
     """检查 Mihomo 是否运行且有订阅，否则抛出 400。"""
     import requests
     try:
-        r = requests.get(f"http://127.0.0.1:{_mihomo_process.api_port}/version", timeout=2)
+        r = requests.get(
+            f"http://127.0.0.1:{_mihomo_process.api_port}/version",
+            headers={"Authorization": f"Bearer {MIHOMO_SECRET}"},
+            timeout=2
+        )
         if not r.ok:
             raise RuntimeError("Mihomo 未响应")
     except Exception:
