@@ -1,0 +1,5 @@
+fastapi>=0.135.0
+uvicorn>=0.41.0
+requests>=2.32.0
+pydantic>=2.12.0
+pyyaml>=6.0.0

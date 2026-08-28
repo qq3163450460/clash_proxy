@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.env
+
+# Mihomo
+mihomo/*.yaml
+mihomo/providers/
+mihomo/cache.db
+mihomo/*.pid
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+/tmp/
+
+# Kernel binaries
+kernels/
+
+# Test scripts
+dome.py
+t.py
