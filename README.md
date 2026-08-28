@@ -78,9 +78,23 @@ MIHOMO_WORK_DIR = r"D:\path\to\mihomo"
 
 ### 3. 启动服务
 
+**方式一：直接运行**
+
 ```bash
 python main.py
 ```
+
+**方式二：使用 uvicorn（推荐，支持热重载）**
+
+```bash
+# 开发模式（文件变更自动重启）
+uvicorn main:app --reload --host 0.0.0.0 --port 8000
+
+# 生产模式
+uvicorn main:app --host 0.0.0.0 --port 8000 --workers 1
+```
+
+> `main:app` 含义：`main` 是模块名（main.py），`app` 是 FastAPI 实例名。
 
 服务启动后自动输出：
 
