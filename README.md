@@ -1,239 +1,247 @@
-# Mihomo Proxy Pool API
+# Clash Proxy Pool
 
-基于 [Mihomo](https://github.com/MetaCubeX/mihomo) 的代理池管理 API 服务。
+基于 Mihomo (Clash Meta) 内核的代理池管理工具，支持自动轮换代理节点。
 
-提供 HTTP RESTful 接口，支持动态管理订阅、随机/顺序/固定切换节点、查询节点状态等功能。适用于自动化测试、接口调用、负载均衡等场景。
+## 功能
 
-## 功能特性
+- **自动轮换代理**：配置 `http://127.0.0.1:12457`，每次请求自动切换到下一个节点
+- **动态订阅管理**：通过 API 添加/更新订阅，热加载无需重启
+- **节点测速**：URLTest 自动测速，按延迟排序
+- **端口自适应**：自动检测端口冲突并切换到备用端口
 
-- 🔄 **自动启动**：启动 FastAPI 时自动检测并启动 Mihomo，无需手动操作
-- 📡 **动态订阅**：通过 API 实时添加订阅，自动热加载，无需重启
-- 🎲 **智能切换**：支持随机、顺序轮询、固定节点三种切换模式
-- 🛡️ **容错设计**：配置文件损坏自动修复，端口冲突自动避让
-- 📖 **完整文档**：集成 Swagger UI，开箱即用的 API 文档
+## 快速开始
+
+```bash
+cd D:/myproject/clash_proxy
+python main.py
+```
+
+启动后：
+- FastAPI 管理接口：http://127.0.0.1:8000
+- Swagger UI：http://127.0.0.1:8000/docs
+- 自动轮换代理：`http://127.0.0.1:12457`（配置到此端口即可自动轮询节点）
+
+## 端口说明
+
+| 端口 | 用途 |
+|------|------|
+| 8000 | FastAPI 管理接口 |
+| 9090 | Mihomo REST API |
+| **12457** | 自动轮换代理（客户端用这个） |
+| 12458 | Mihomo 内部混合代理端口 |
+
+## 一键测试
+
+```bash
+# 拉取订阅 → 启内核 → 测速 → 输出结果 → 关内核
+python fetch_test.py
+```
+
+## 客户端使用
+
+配置代理为 `http://127.0.0.1:12457`，每次请求自动切换到下一个节点：
+
+```bash
+# curl 示例
+curl -x http://127.0.0.1:12457 https://httpbin.org/ip
+curl -x http://127.0.0.1:12457 https://httpbin.org/ip   # 自动换下一个节点
+curl -x http://127.0.0.1:12457 https://httpbin.org/ip   # 再换下一个
+```
+
+```python
+# Python requests 示例
+import requests
+proxies = {"http": "http://127.0.0.1:12457", "https": "http://127.0.0.1:12457"}
+requests.get("https://httpbin.org/ip", proxies=proxies)   # 自动轮换
+requests.get("https://httpbin.org/ip", proxies=proxies)   # 自动换下一个
+```
+
+---
+
+## API 接口与测试
+
+所有接口通过 Swagger UI 查看：http://127.0.0.1:8000/docs
+
+### 1. 健康检查
+
+```bash
+curl http://127.0.0.1:8000/api/health
+```
+
+```json
+{"success": true, "mihomo": {"meta": true, "version": "v1.19.30"}}
+```
+
+### 2. 随机切换节点
+
+```bash
+curl http://127.0.0.1:8000/api/proxies/random
+```
+
+```json
+{
+  "success": true,
+  "mode": "random",
+  "provider": "t",
+  "name": "🇺🇸美国圣何塞04-0.1倍 | 电信联通推荐",
+  "type": "Vless",
+  "alive": true,
+  "delay": 2062,
+  "proxy_url": "http://127.0.0.1:12458"
+}
+```
+
+### 3. 顺序轮询节点
+
+```bash
+curl http://127.0.0.1:8000/api/proxies/next
+```
+
+```json
+{
+  "success": true,
+  "mode": "next",
+  "provider": "t",
+  "name": "🇯🇵日本东京09-0.1倍 | 高速专线推荐",
+  "type": "Vless",
+  "alive": true,
+  "delay": 393,
+  "proxy_url": "http://127.0.0.1:12458"
+}
+```
+
+连续调用多次，每次返回不同节点：
+
+```bash
+curl http://127.0.0.1:8000/api/proxies/next   # 节点1
+curl http://127.0.0.1:8000/api/proxies/next   # 节点2
+curl http://127.0.0.1:8000/api/proxies/next   # 节点3
+```
+
+### 4. 查看当前节点
+
+```bash
+curl http://127.0.0.1:8000/api/proxies/current
+```
+
+```json
+{
+  "group": "PROXY",
+  "name": "🇯🇵日本东京09-0.1倍 | 高速专线推荐",
+  "type": "Selector",
+  "alive": true,
+  "proxy_url": "http://127.0.0.1:12458"
+}
+```
+
+### 5. 列出所有节点
+
+```bash
+curl http://127.0.0.1:8000/api/proxies
+```
+
+```json
+{
+  "total": 71,
+  "proxies": [
+    {"provider": "t", "name": "🇯🇵日本东京08-0.1倍", "type": "Vless", "alive": true, "delay": 76},
+    {"provider": "t", "name": "🇯🇵日本东京09-0.1倍", "type": "Vless", "alive": true, "delay": 157},
+    {"provider": "t", "name": "🇸🇬新加坡01", "type": "Vless", "alive": true, "delay": 433},
+    ...
+  ]
+}
+```
+
+### 6. 获取代理地址
+
+```bash
+curl http://127.0.0.1:8000/api/proxy/info
+```
+
+```json
+{"http": "http://127.0.0.1:12458", "https": "http://127.0.0.1:12458"}
+```
+
+### 7. 添加订阅
+
+```bash
+curl -X POST "http://127.0.0.1:8000/api/subscriptions/add?name=sub1&url=https://dash.xn--cp3a08l.com/api/v1/pq/d9b4f838bc1aba3c2851f19cf06a51fe&interval=3600"
+```
+
+```json
+{"success": true, "name": "sub1", "url": "https://...", "total_proxies": 71}
+```
+
+参数：
+- `name`：订阅名称（字母/数字/下划线/短横线）
+- `url`：订阅链接
+- `interval`：自动更新间隔（秒），默认 3600
+- `health_check_interval`：测速间隔（秒），默认 300
+
+### 8. 手动刷新
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/refresh
+```
+
+```json
+{"refreshed": true, "alive": 43}
+```
+
+---
+
+## 自动轮换代理测试
+
+每次请求自动切换到下一个节点，无需调用任何接口：
+
+```bash
+# 方法1: 查看出口 IP 变化
+for i in 1 2 3 4 5; do
+  echo -n "请求$i: "
+  curl -s --max-time 5 -x http://127.0.0.1:12457 https://httpbin.org/ip
+  echo ""
+done
+
+# 方法2: 同时查看节点切换
+for i in 1 2 3 4 5; do
+  curl -s --max-time 5 -x http://127.0.0.1:12457 https://httpbin.org/ip -o /dev/null
+  node=$(curl -s http://127.0.0.1:8000/api/proxies/current | python -c "import sys,json; print(json.load(sys.stdin)['name'][:25])")
+  echo "请求$i → $node"
+done
+```
+
+输出示例：
+```
+请求1 → 🇯🇵日本东京09-0.1倍 | 高
+请求2 → 🇸🇬新加坡01 | 电信联通推
+请求3 → 🇸🇬新加坡02 | 电信联通推
+请求4 → 🇯🇵AWS日本01 | 电信移动联
+请求5 → 🇯🇵AWS日本02 | 电信移动联
+```
+
+---
 
 ## 项目结构
 
 ```
 clash_proxy/
-├── config.py                  # 全局配置（端口、路径、密钥）
-├── main.py                    # FastAPI 主入口（8 个 REST 接口）
-├── t.py                       # 独立测试脚本
+├── main.py              # FastAPI 服务入口（端口 8000）
+├── auto_proxy.py        # 自动轮换代理服务器（监听 12457）
+├── fetch_test.py        # 一键测试脚本：订阅→启动→测速→关闭
+├── config.py            # 集中配置
 ├── tools/
-│   ├── mihomo_manager.py      # MihomoManager：API 控制器、节点管理
-│   └── mihomo_process.py      # MihomoProcess：进程启停、配置自检
+│   ├── mihomo_manager.py   # Mihomo REST API 管理
+│   └── mihomo_process.py   # 进程生命周期管理
 ├── kernels/
-│   └── win/
-│       └── mihomo.exe         # Mihomo 二进制（Windows amd64）
+│   ├── win/mihomo.exe      # Windows amd64 v1.19.30
+│   └── linux/mihomo        # Linux amd64 v1.19.30
 └── mihomo/
-    ├── config.yaml            # 运行时配置（自动生成/修复）
-    ├── providers/             # 订阅数据缓存目录
-    └── cache.db               # Mihomo 内部缓存
-```
-
-## 环境要求
-
-| 依赖 | 版本 | 说明 |
-|------|------|------|
-| Python | ≥ 3.10 | 运行环境 |
-| fastapi | ≥ 0.135 | Web 框架 |
-| uvicorn | ≥ 0.41 | ASGI 服务器 |
-| requests | ≥ 2.32 | HTTP 客户端 |
-| pydantic | ≥ 2.12 | 数据校验 |
-| pyyaml | ≥ 6.0 | YAML 解析 |
-
-## 快速开始
-
-### 1. 安装依赖
-
-```bash
-pip install -r requirements.txt
-# 或手动安装
-pip install fastapi uvicorn requests pydantic pyyaml
-```
-
-### 2. 修改配置
-
-编辑 `config.py`，根据你的环境修改以下参数：
-
-```python
-# Mihomo API 地址（Mihomo 启动后自动检测可用端口）
-MIHOMO_API = "http://127.0.0.1:9090"
-
-# Mihomo API Secret（与 config.yaml 中的 secret 保持一致）
-MIHOMO_SECRET = "123456"
-
-# Mihomo 本地混合代理端口
-MIHOMO_PROXY_PORT = 12457
-
-# 控制代理组名称
-CONTROL_GROUP = "PROXY"
-
-# Mihomo 二进制路径
-MIHOMO_BIN_PATH = r"D:\path\to\mihomo.exe"
-
-# Mihomo 工作目录（config.yaml 和 providers/ 所在目录）
-MIHOMO_WORK_DIR = r"D:\path\to\mihomo"
-```
-
-### 3. 启动服务
-
-**方式一：直接运行**
-
-```bash
-python main.py
-```
-
-**方式二：使用 uvicorn（推荐，支持热重载）**
-
-```bash
-# 开发模式（文件变更自动重启）
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
-
-# 生产模式
-uvicorn main:app --host 0.0.0.0 --port 8000 --workers 1
-```
-
-> `main:app` 含义：`main` 是模块名（main.py），`app` 是 FastAPI 实例名。
-
-服务启动后自动输出：
-
-```
-INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
-[INFO] 检测到 API 端口: 9090
-[INFO] 无订阅，跳过 Mihomo 启动（添加订阅后会自动启动）
-```
-
-> **注意**：首次运行没有订阅时，Mihomo 不会启动。调用添加订阅接口后会自动启动。
-
-### 4. 访问文档
-
-启动后打开 Swagger UI：
-
-```
-http://localhost:8000/docs
-```
-
-## API 接口
-
-### 代理切换
-
-| 接口 | 方法 | 说明 |
-|------|------|------|
-| `/api/proxies/all` | GET | 获取全部在线节点列表 |
-| `/api/proxies/random` | GET | 随机切换一个在线节点 |
-| `/api/proxies/next` | GET | 顺序轮询切换节点 |
-| `/api/proxies/fixed?name=xxx` | GET | 固定切换到指定节点 |
-| `/api/proxies/current` | GET | 查询当前使用的节点 |
-
-### 代理信息
-
-| 接口 | 方法 | 说明 |
-|------|------|------|
-| `/api/proxy/info` | GET | 返回本地代理地址（供 requests/curl 使用） |
-| `/api/health` | GET | 健康检查，返回 Mihomo 版本信息 |
-
-### 订阅管理
-
-| 接口 | 方法 | 说明 |
-|------|------|------|
-| `/api/subscriptions/add` | POST | 添加订阅并热加载 |
-
-#### 添加订阅示例
-
-```bash
-curl -X POST "http://127.0.0.1:8000/api/subscriptions/add" \
-  -G --data-urlencode "name=sub1" \
-  --data-urlencode "url=https://your-subscription-link"
-```
-
-响应：
-```json
-{
-  "success": true,
-  "name": "sub1",
-  "url": "https://your-subscription-link",
-  "total_proxies": 71
-}
-```
-
-## 使用示例
-
-### Python requests 代理请求
-
-```python
-import requests
-
-# 获取代理地址
-proxy_info = requests.get("http://127.0.0.1:8000/api/proxy/info").json()
-proxies = {
-    "http": proxy_info["http"],
-    "https": proxy_info["https"],
-}
-
-# 通过代理请求
-resp = requests.get("https://api.ipify.org?format=json", proxies=proxies)
-print(resp.json())
-```
-
-### 随机切换节点
-
-```python
-import requests
-
-# 随机选一个节点
-resp = requests.get("http://127.0.0.1:8000/api/proxies/random")
-node = resp.json()
-print(f"切换到: {node['name']} ({node['type']})")
-```
-
-### 顺序轮询（负载均衡）
-
-```python
-import requests
-
-# 每次请求切换到下一个节点
-for i in range(5):
-    resp = requests.get("http://127.0.0.1:8000/api/proxies/next")
-    print(f"{i+1}: {resp.json()['name'][:30]}")
-```
-
-## 运行流程说明
-
-```
-启动 python main.py
-    │
-    ▼
-FastAPI 启动（端口 8000）
-    │
-    ├─ 检测 config.yaml 是否存在
-    │   ├─ 存在 → 校验完整性（端口/密钥/代理组）
-    │   └─ 不存在 → 自动生成默认配置
-    │
-    ├─ 检测是否有订阅
-    │   ├─ 有订阅 → 检测 Mihomo 是否运行
-    │   │            ├─ 运行中 → 跳过
-    │   │            └─ 未运行 → 启动 Mihomo
-    │   └─ 无订阅 → 跳过（等待添加订阅）
-    │
-    ▼
-API 就绪，监听 8000 端口
-
-添加订阅时：
-    写入 config.yaml（更新 proxy-providers）
-    → 热加载到 Mihomo（PUT /configs）
-    → 同步写回 config.yaml（持久化）
-    → 返回节点数量
+    └── config.yaml         # 运行时配置（自动生成）
 ```
 
 ## 注意事项
 
-1. **Clash Verge 冲突**：如果同时运行 Clash Verge 桌面客户端，它会占用端口 7890 和 9090。本项目会自动检测端口冲突并切换到备用端口（如 19090）。
-
-2. **配置文件保护**：`mihomo/config.yaml` 由服务自动管理，手动编辑后可能被覆盖。建议通过 API 管理订阅。
-
-3. **关闭服务**：Ctrl+C 停止 FastAPI 时会自动关闭关联的 Mihomo 进程。
-
-## 许可证
-
-MIT License
+- 系统已有 Clash Verge 占用 9090/7890，本项目使用备用端口 9090/12457/12458
+- 订阅服务端反爬：必须使用 `User-Agent: mihomo/1.19.30` 才能获取真实代理列表
+- Mihomo v1.19.30 不支持 `/delay` 端点，测速需等待 URLTest 组自动测速
+- 进程退出时会自动关闭 Mihomo 和 auto_proxy 子进程
