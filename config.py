@@ -5,7 +5,7 @@ MIHOMO_API = "http://127.0.0.1:9090"
 MIHOMO_SECRET = "123456"
 
 # Mihomo 的本地混合代理端口
-MIHOMO_PROXY_PORT = 12457
+MIHOMO_PROXY_PORT = 12458
 
 # 当前 Mihomo 中实际存在的控制代理组
 CONTROL_GROUP = "PROXY"

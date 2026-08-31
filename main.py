@@ -137,12 +137,22 @@ print(f"[INFO] 检测到 API 端口: {_mihomo_process.api_port}")
 
 @app.on_event("startup")
 def _start_mihomo():
-    """FastAPI 启动时检测是否有订阅，有则启动 Mihomo。"""
+    """FastAPI 启动时检测是否有订阅，有则启动 Mihomo 和自动轮换代理。"""
     import yaml
     from pathlib import Path
     import requests
+    import subprocess as _sp
+    import threading as _th
 
-    # 检查是否有订阅
+    # 1. 启动自动轮换代理（监听 12457，每次连接切换节点后转发到 mihomo 12458）
+    auto_proxy_path = str(Path(__file__).parent / "auto_proxy.py")
+    _auto_proxy_proc = _sp.Popen(
+        ["python", auto_proxy_path],
+        stdout=_sp.DEVNULL, stderr=_sp.DEVNULL,
+    )
+    print(f"[INFO] 自动轮换代理已启动 PID={_auto_proxy_proc.pid}")
+
+    # 2. 检查是否有订阅
     try:
         with open("mihomo/config.yaml", encoding="utf-8") as f:
             cfg = yaml.safe_load(f)
@@ -171,10 +181,19 @@ def _start_mihomo():
 
 @app.on_event("shutdown")
 def _stop_mihomo():
-    """FastAPI 关闭时自动停止 Mihomo。"""
+    """FastAPI 关闭时自动停止 Mihomo 和自动轮换代理。"""
+    print("[INFO] 正在关闭自动轮换代理...")
+    try:
+        _auto_proxy_proc.terminate()
+        _auto_proxy_proc.wait(timeout=3)
+    except Exception:
+        try:
+            _auto_proxy_proc.kill()
+        except Exception:
+            pass
     print("[INFO] 正在关闭 Mihomo...")
     _mihomo_process.stop()
-    print("[INFO] Mihomo 已关闭")
+    print("[INFO] 全部已关闭")
 
 
 # ============================================================
