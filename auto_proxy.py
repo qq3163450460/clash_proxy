@@ -2,29 +2,34 @@
 自动轮换 TCP 代理服务器
 ========================
 监听 12457 端口，每次新连接自动切换到下一个节点，
-然后将流量透明转发到 Mihomo（监听 12458）。
+然后将流量透明转发到 Mihomo（监听 MIHOMO_PROXY_PORT）。
 
 客户端只需配置 http://127.0.0.1:12457，
 每次请求自动使用下一个节点，无需调用任何接口。
+
+配置来源：config.py（MIHOMO_API / MIHOMO_SECRET / MIHOMO_PROXY_PORT / CONTROL_GROUP）
 """
 
 import asyncio
 import logging
+import sys
 import threading
 import time
+from pathlib import Path
 from typing import Optional
 
 import aiohttp
 import requests
 
+# 从 config.py 读取配置，确保与 main.py 一致
+sys.path.insert(0, str(Path(__file__).parent))
+from config import MIHOMO_API, MIHOMO_SECRET, MIHOMO_PROXY_PORT, CONTROL_GROUP
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger(__name__)
 
-MIHOMO_API = "http://127.0.0.1:9090"
-MIHOMO_SECRET = "123456"
-CONTROL_GROUP = "PROXY"
-MIHOMO_INTERNAL_PORT = 12458  # Mihomo 内部监听端口
-PROXY_LISTEN_PORT = 12457     # 客户端连接的代理端口
+# auto_proxy 监听端口（客户端连接此端口，比 Mihomo 代理端口小 1）
+PROXY_LISTEN_PORT = MIHOMO_PROXY_PORT - 1
 API_PORT = 8000
 
 
@@ -122,7 +127,7 @@ async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
     try:
         # 连接到 Mihomo 内部代理端口
         mihomo_reader, mihomo_writer = await asyncio.wait_for(
-            asyncio.open_connection("127.0.0.1", MIHOMO_INTERNAL_PORT),
+            asyncio.open_connection("127.0.0.1", MIHOMO_PROXY_PORT),
             timeout=10
         )
 
@@ -152,7 +157,7 @@ async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
 async def main_async():
     server = await asyncio.start_server(handle_client, "0.0.0.0", PROXY_LISTEN_PORT)
     log.info(f"自动轮换代理已启动: 监听 0.0.0.0:{PROXY_LISTEN_PORT}")
-    log.info(f"转发到 Mihomo: 127.0.0.1:{MIHOMO_INTERNAL_PORT}")
+    log.info(f"转发到 Mihomo: 127.0.0.1:{MIHOMO_PROXY_PORT}")
     log.info(f"节点数量: {len(rotate._get_nodes())}")
 
     async with server:
