@@ -164,6 +164,9 @@ def _start_mihomo():
     except Exception:
         print("[INFO] Mihomo 未运行，正在启动...")
         _mihomo_process.start("mihomo/config.yaml")
+        # 同步更新 manager 的 API 地址（start 可能改了端口）
+        mihomo.api_url = f"http://127.0.0.1:{_mihomo_process.api_port}"
+        mihomo.headers = {"Authorization": f"Bearer {MIHOMO_SECRET}"}
 
 
 @app.on_event("shutdown")
@@ -178,39 +181,118 @@ def _stop_mihomo():
 # 异常转换
 # ============================================================
 
+def _get_actual_api_port() -> int:
+    """动态检测 mihomo 实际监听的 API 端口。"""
+    import yaml
+    from pathlib import Path
+    cfg_path = Path('mihomo/config.yaml')
+    if cfg_path.exists():
+        try:
+            cfg = yaml.safe_load(cfg_path.read_text(encoding='utf-8'))
+            host_port = cfg.get('external-controller', '127.0.0.1:9090')
+            return int(str(host_port).rsplit(':', 1)[-1])
+        except Exception:
+            pass
+    return _mihomo_process.api_port
+
 def _check_mihomo_ready() -> None:
     """检查 Mihomo 是否运行且有订阅，否则抛出 400。"""
     import requests
+    api_port = _get_actual_api_port()
     try:
         r = requests.get(
-            f"http://127.0.0.1:{_mihomo_process.api_port}/version",
-            headers={"Authorization": f"Bearer {MIHOMO_SECRET}"},
+            f'http://127.0.0.1:{api_port}/version',
+            headers={'Authorization': f'Bearer {MIHOMO_SECRET}'},
             timeout=2
         )
         if not r.ok:
-            raise RuntimeError("Mihomo 未响应")
+            raise RuntimeError('Mihomo 未响应')
     except Exception:
-        raise HTTPException(status_code=400, detail="请先添加订阅后再使用代理接口")
+        raise HTTPException(status_code=400, detail='请先添加订阅后再使用代理接口')
 
     # 检查是否有 provider
     try:
         r2 = requests.get(
-            f"http://127.0.0.1:{_mihomo_process.api_port}/providers/proxies",
-            headers={"Authorization": f"Bearer {MIHOMO_SECRET}"},
+            f'http://127.0.0.1:{api_port}/providers/proxies',
+            headers={'Authorization': f'Bearer {MIHOMO_SECRET}'},
             timeout=2,
         )
-        providers = r2.json().get("providers", {})
-        real_providers = [k for k in providers if k not in ("PROXY", "default")]
+        providers = r2.json().get('providers', {})
+        real_providers = [k for k in providers if k not in ('PROXY', 'default')]
         if not real_providers:
-            raise HTTPException(status_code=400, detail="请先添加订阅后再使用代理接口")
+            raise HTTPException(status_code=400, detail='请先添加订阅后再使用代理接口')
     except HTTPException:
         raise
     except Exception:
-        raise HTTPException(status_code=400, detail="请先添加订阅后再使用代理接口")
+        raise HTTPException(status_code=400, detail='请先添加订阅后再使用代理接口')
 
 
 def handle_error(e: Exception):
     raise HTTPException(status_code=500, detail=str(e))
+
+# ============================================================
+# 7. 添加订阅
+# ============================================================
+
+@app.post(
+    "/api/subscriptions/add",
+    summary="添加订阅",
+    description="动态添加一个新订阅（provider），自动将其加入 PROXY 代理组的 use 列表并热加载，无需重启 Mihomo。配置文件会同步写回 mihomo/config.yaml，重启后依然生效。",
+)
+def add_subscription(
+    name: str = Query(
+        ...,
+        min_length=1,
+        max_length=32,
+        pattern=r"^[a-zA-Z0-9_-]+$",
+        description="订阅名称，仅允许字母/数字/下划线/短横线，如 sub2、backup",
+        examples=["sub2", "backup"],
+    ),
+    url: str = Query(
+        ...,
+        description="订阅链接（Clash / V2Ray 通用格式）",
+        examples=["https://example.com/sub?token=xxx"],
+    ),
+    interval: int = Query(
+        3600,
+        ge=60,
+        le=86400,
+        description="自动更新间隔（秒），默认 3600",
+    ),
+    health_check_interval: int = Query(
+        300,
+        ge=30,
+        le=3600,
+        description="节点测速间隔（秒），默认 300",
+    ),
+):
+    """
+    POST /api/subscriptions/add?name=sub2&url=https://...&interval=3600
+
+    动态添加订阅并热加载。
+
+    - 名称重复返回 400
+    - 添加后该订阅的所有节点立即对 PROXY 组可用
+    - 配置文件自动同步，重启后可恢复
+    """
+    try:
+        result = mihomo.add_subscription(
+            name=name,
+            url=url,
+            interval=interval,
+            health_check_interval=health_check_interval,
+        )
+        # 如果 Mihomo 未运行且有订阅，自动启动
+        if _mihomo_process.process is None:
+            try:
+                import requests as _req
+                _req.get(MIHOMO_API, timeout=2)
+            except Exception:
+                print("[INFO] 检测到新订阅，正在启动 Mihomo...")
+                _mihomo_process.start("mihomo/config.yaml")
+        return {"success": True, **result}
+    except RuntimeError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 # ============================================================
@@ -442,70 +524,6 @@ def proxy_info():
     """
     return mihomo.proxy_endpoint()
 
-
-# ============================================================
-# 7. 添加订阅
-# ============================================================
-
-@app.post(
-    "/api/subscriptions/add",
-    summary="添加订阅",
-    description="动态添加一个新订阅（provider），自动将其加入 PROXY 代理组的 use 列表并热加载，无需重启 Mihomo。配置文件会同步写回 mihomo/config.yaml，重启后依然生效。",
-)
-def add_subscription(
-    name: str = Query(
-        ...,
-        min_length=1,
-        max_length=32,
-        pattern=r"^[a-zA-Z0-9_-]+$",
-        description="订阅名称，仅允许字母/数字/下划线/短横线，如 sub2、backup",
-        examples=["sub2", "backup"],
-    ),
-    url: str = Query(
-        ...,
-        description="订阅链接（Clash / V2Ray 通用格式）",
-        examples=["https://example.com/sub?token=xxx"],
-    ),
-    interval: int = Query(
-        3600,
-        ge=60,
-        le=86400,
-        description="自动更新间隔（秒），默认 3600",
-    ),
-    health_check_interval: int = Query(
-        300,
-        ge=30,
-        le=3600,
-        description="节点测速间隔（秒），默认 300",
-    ),
-):
-    """
-    POST /api/subscriptions/add?name=sub2&url=https://...&interval=3600
-
-    动态添加订阅并热加载。
-
-    - 名称重复返回 400
-    - 添加后该订阅的所有节点立即对 PROXY 组可用
-    - 配置文件自动同步，重启后可恢复
-    """
-    try:
-        result = mihomo.add_subscription(
-            name=name,
-            url=url,
-            interval=interval,
-            health_check_interval=health_check_interval,
-        )
-        # 如果 Mihomo 未运行且有订阅，自动启动
-        if _mihomo_process.process is None:
-            try:
-                import requests as _req
-                _req.get(MIHOMO_API, timeout=2)
-            except Exception:
-                print("[INFO] 检测到新订阅，正在启动 Mihomo...")
-                _mihomo_process.start("mihomo/config.yaml")
-        return {"success": True, **result}
-    except RuntimeError as e:
-        raise HTTPException(status_code=400, detail=str(e))
 
 
 # ============================================================

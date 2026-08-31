@@ -11,7 +11,7 @@ MIHOMO_PROXY_PORT = 12457
 CONTROL_GROUP = "PROXY"
 
 # Mihomo 二进制路径（Windows）
-MIHOMO_BIN_PATH = r"D:\myproject\clash_proxy\kernels\win\mihomo.exe"
+MIHOMO_BIN_PATH = r"./kernels\win\mihomo.exe"
 
 # Mihomo 工作目录
-MIHOMO_WORK_DIR = r"D:\myproject\clash_proxy\mihomo"
+MIHOMO_WORK_DIR = r"./mihomo"
